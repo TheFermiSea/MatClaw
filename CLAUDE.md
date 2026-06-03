@@ -105,3 +105,31 @@ systemctl --user restart matclaw
 ## Container Build Cache
 
 The container buildkit caches the build context aggressively. `--no-cache` alone does NOT invalidate COPY steps — the builder's volume retains stale files. To force a truly clean rebuild, prune the builder then re-run `./container/build.sh`.
+
+## MLIP-on-SLURM (jobflow-remote runner)
+
+MLIP/DFT compute runs on the SLURM cluster via jobflow-remote. A long-lived
+runner daemon dispatches queued jobs over SSH and polls the Mongo jobstore.
+
+- **systemd --user unit:** `matclaw-jf-runner.service` (`~/.config/systemd/user/`).
+  Foreground `docker run` (no `-d`) supervised by systemd (`Restart=always`);
+  no docker-level restart policy. `--user 1002:1002`, `HOME=/home/node`.
+- **Container:** `matclaw-jf-runner` from `matclaw-agent:latest`. PID 1 is
+  `runner-entrypoint.sh`, which runs `jf runner start --single` then blocks,
+  polling `jf runner status` and exiting non-zero (→ systemd restart) if the
+  daemon dies. `jf` + jobflow-remote 1.0.0 ship in the image.
+- **Project config:** `~/.config/matclaw-jfremote/matclaw.yaml` mounted
+  read-only at `/home/node/.jfremote` (same mount the agent containers use).
+  Worker `cluster_gpu` → SLURM `brian@10.0.0.5`, NFS root-squash handled via
+  `qverbatim --uid=brian --gid=hpc`; `pre_run` activates the `mace-gpu` env.
+- **Writable daemon state:** the project's `base_dir` is set to
+  `/home/node/jfremote-state/matclaw` (named volume `matclaw-jf-runner-state`)
+  so supervisord/log/daemon dirs are writable while the config stays read-only.
+- **Mongo:** `10.0.0.100:27017`, db `jobflow_matclaw`, user `matclaw`. One-time
+  init was done with `jf admin reset -y` (empty DB → version stamp + runner doc).
+- **Patched wrapper:** `~/code/beefcake-swarm/python/matclaw_wrappers` is
+  bind-mounted read-only over `/opt/matclaw-v2-python/matclaw_wrappers` (no image
+  rebuild) so `jobflow_remote_mcp.fetch_results` reads outputs via
+  `JobController.get_job_output` (Mongo jobstore), not the NFS run_dir.
+- **Verify:** `docker exec matclaw-jf-runner jf runner status` → `running`;
+  `systemctl --user is-active matclaw-jf-runner` → `active`.
