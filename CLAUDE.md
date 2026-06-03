@@ -106,6 +106,31 @@ systemctl --user restart matclaw
 
 The container buildkit caches the build context aggressively. `--no-cache` alone does NOT invalidate COPY steps — the builder's volume retains stale files. To force a truly clean rebuild, prune the builder then re-run `./container/build.sh`.
 
+**No-rebuild patching (disk is tight — ~89% used, a full rebuild ENOSPC-risks).**
+Two things are overlaid onto the live `matclaw-agent:latest` image via read-only
+bind-mounts in `container-runner.ts` instead of rebuilding:
+- `~/code/beefcake-swarm/python/matclaw_wrappers` → `/opt/matclaw-v2-python/matclaw_wrappers`
+  (the patched MCP wrappers, e.g. `jobflow_remote_mcp.fetch_results`).
+- `container/agent-runner/dist/engines/claude.js` → `/app/dist/engines/claude.js`
+  (the agent-runner engine carrying the `TOOL_USE_POLICY` rule-6 EXECUTION LOCALITY
+  + the `findHeavyCompute` Bash guard that blocks in-container `vasp_std/pw.x/lmp/raspa3`).
+  Rebuild this host artifact with the image's OWN toolchain (no deps drift) when
+  `claude.ts` changes:
+  `docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v $PWD/container/agent-runner/src:/app/src:ro -v $PWD/container/agent-runner/dist:/app/dist --entrypoint sh matclaw-agent:latest -lc 'cd /app && node_modules/.bin/tsc'`
+  then `npm run build && systemctl --user restart matclaw` and `docker rm -f` any
+  running `matclaw-<group>` agent container so it respawns with the overlay.
+Both are STOPGAPs: a clean `./container/build.sh` (when disk allows) supersedes them —
+remove `container/agent-runner/dist/` afterward. The mounts are gated on file existence.
+
+**Known latent issue — `ssh` CLI inside agent containers:** containers run as
+`--user 1002:1002` but the image only has a passwd entry for uid 1000 (`node`), so
+the OpenSSH client aborts with "No user exists for uid 1002" (getpwuid before connect).
+The production HPC path is UNAFFECTED — jobflow-remote uses paramiko (authenticates
+fine as `brian@10.0.0.5`) — but any agent code that shells out to `ssh`/`scp`
+(e.g. a direct `ssh ... squeue`) fails. Fix when next rebuilding the image: add a
+passwd entry for the runtime uid (matclaw user = uid 1002, or an entrypoint that
+self-registers via a writable `/etc/passwd` or `nss_wrapper`).
+
 ## MLIP-on-SLURM (jobflow-remote runner)
 
 MLIP/DFT compute runs on the SLURM cluster via jobflow-remote. A long-lived
