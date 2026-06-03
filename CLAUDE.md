@@ -120,8 +120,18 @@ runner daemon dispatches queued jobs over SSH and polls the Mongo jobstore.
   daemon dies. `jf` + jobflow-remote 1.0.0 ship in the image.
 - **Project config:** `~/.config/matclaw-jfremote/matclaw.yaml` mounted
   read-only at `/home/node/.jfremote` (same mount the agent containers use).
-  Worker `cluster_gpu` → SLURM `brian@10.0.0.5`, NFS root-squash handled via
-  `qverbatim --uid=brian --gid=hpc`; `pre_run` activates the `mace-gpu` env.
+  Worker `cluster_gpu` → SLURM `brian@10.0.0.5` (key authorizes `brian`, not
+  `root` — poll/submit as `brian`). `pre_run` activates the `mace-gpu` env.
+  Do NOT set `qverbatim --uid/--gid`: `sbatch --uid` is root-only and is
+  rejected ("--uid only permitted by root user") when jobs submit as `brian`.
+  The job already runs as `brian` (uid 2500, gid 2000/hpc) and the setgid
+  work_dir (`/cluster/shared/matclaw/jf-jobs`, `drwxrws--- brian:hpc`) keeps new
+  files group-`hpc`, so the NFS root-squash workaround is unnecessary.
+- **`additional_stores.data` is required** under `jobstore` (a GridFSStore on the
+  same Mongo, `collection_name: outputs_blobs`). atomate2 ForceField task docs
+  route large fields (e.g. `ionic_steps` trajectory) to a `data` store via `@data`;
+  without it `submit_flow` raises `ConfigError: Additional stores ['data'] are not
+  configured`. `get_job_output(..., load=True)` rehydrates these blobs from it.
 - **Writable daemon state:** the project's `base_dir` is set to
   `/home/node/jfremote-state/matclaw` (named volume `matclaw-jf-runner-state`)
   so supervisord/log/daemon dirs are writable while the config stays read-only.
