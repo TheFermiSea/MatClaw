@@ -286,6 +286,27 @@ function buildVolumeMounts(
     });
   }
 
+  // Patched matclaw_wrappers source, overlaid read-only on top of the image's
+  // baked-in copy at /opt/matclaw-v2-python/matclaw_wrappers. The image's
+  // wrappers may lag the source (an image rebuild ENOSPC'd); this mount lets us
+  // ship the patched wrapper (e.g. jobflow_remote_mcp.fetch_results reading the
+  // Mongo jobstore via JobController.get_job_output) without a rebuild.
+  // matclaw_schemas is intentionally NOT overlaid — it stays from the image.
+  const patchedWrappersDir = path.join(
+    homeDir,
+    'code',
+    'beefcake-swarm',
+    'python',
+    'matclaw_wrappers',
+  );
+  if (fs.existsSync(patchedWrappersDir)) {
+    mounts.push({
+      hostPath: patchedWrappersDir,
+      containerPath: '/opt/matclaw-v2-python/matclaw_wrappers',
+      readonly: true,
+    });
+  }
+
   // SSH keys for VASP remote cluster access (legacy personal key). Skipped when
   // the dedicated cluster key above is present, since both target /home/node/.ssh
   // and the dedicated key takes precedence.
