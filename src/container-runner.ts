@@ -260,9 +260,37 @@ function buildVolumeMounts(
     });
   }
 
-  // SSH keys for VASP remote cluster access
+  // Dedicated SSH key for the HPC cluster (jobflow-remote / VASP).
+  // This is a purpose-built keypair (~/.ssh-cluster/id_ed25519) authorized for
+  // brian@10.0.0.5, kept separate from the host's personal ~/.ssh. When present
+  // it OWNS the container's /home/node/.ssh so the agent uses the dedicated key.
+  const clusterSshDir = path.join(homeDir, '.ssh-cluster');
+  const hasClusterSsh = fs.existsSync(clusterSshDir);
+  if (hasClusterSsh) {
+    mounts.push({
+      hostPath: clusterSshDir,
+      containerPath: '/home/node/.ssh',
+      readonly: true,
+    });
+  }
+
+  // jobflow-remote project config (matclaw.yaml: workers, queue/jobstore).
+  // Mounted read-only so the runner + jf/JobController inside the agent image
+  // resolve the 'matclaw' project from ~/.jfremote.
+  const jfRemoteDir = path.join(homeDir, '.config', 'matclaw-jfremote');
+  if (fs.existsSync(jfRemoteDir)) {
+    mounts.push({
+      hostPath: jfRemoteDir,
+      containerPath: '/home/node/.jfremote',
+      readonly: true,
+    });
+  }
+
+  // SSH keys for VASP remote cluster access (legacy personal key). Skipped when
+  // the dedicated cluster key above is present, since both target /home/node/.ssh
+  // and the dedicated key takes precedence.
   const sshDir = path.join(homeDir, '.ssh');
-  if (fs.existsSync(vaspConfigDir) && fs.existsSync(sshDir)) {
+  if (!hasClusterSsh && fs.existsSync(vaspConfigDir) && fs.existsSync(sshDir)) {
     mounts.push({
       hostPath: sshDir,
       containerPath: '/home/node/.ssh',
