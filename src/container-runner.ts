@@ -307,6 +307,32 @@ function buildVolumeMounts(
     });
   }
 
+  // Recompiled agent-runner engine, overlaid read-only on the image's baked-in
+  // /app/dist/engines/claude.js. The image can lag the engine source (a full
+  // image rebuild ENOSPC's on this host's tight disk), so when a host build of
+  // the engine is present we ship it via this mount — the same no-rebuild
+  // strategy as matclaw_wrappers. Only claude.js is overlaid; the rest of
+  // /app/dist stays from the image (the engine commits touch only claude.ts and
+  // add no deps, so node_modules + sibling modules remain consistent). STOPGAP:
+  // a clean `./container/build.sh` supersedes this — remove the host file then.
+  const builtEngineFile = path.join(
+    homeDir,
+    'code',
+    'matclaw',
+    'container',
+    'agent-runner',
+    'dist',
+    'engines',
+    'claude.js',
+  );
+  if (fs.existsSync(builtEngineFile)) {
+    mounts.push({
+      hostPath: builtEngineFile,
+      containerPath: '/app/dist/engines/claude.js',
+      readonly: true,
+    });
+  }
+
   // SSH keys for VASP remote cluster access (legacy personal key). Skipped when
   // the dedicated cluster key above is present, since both target /home/node/.ssh
   // and the dedicated key takes precedence.
