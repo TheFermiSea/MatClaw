@@ -143,3 +143,46 @@ runner daemon dispatches queued jobs over SSH and polls the Mongo jobstore.
   `JobController.get_job_output` (Mongo jobstore), not the NFS run_dir.
 - **Verify:** `docker exec matclaw-jf-runner jf runner status` → `running`;
   `systemctl --user is-active matclaw-jf-runner` → `active`.
+
+### VASP / DFT tier (validated 2026-06-03)
+
+Real VASP DFT runs through the **same** runner/Mongo/jobflow-remote chain as MLIP.
+A `StaticMaker` Si static was submitted (`db_id 3`), ran + converged on **vasp-02's
+V100S** (SLURM job 2872, OpenACC GPU build, 33 s), and its `TaskDoc` energy
+(**−5.548 eV**) was fetched **from the Mongo jobstore**. The MACE tier still passes
+in the same env (regression-guarded). Extension specifics beyond the MLIP section:
+
+- **GPU-VASP launch:** there is **no `module` system** and **no `/opt/ompi-nvhpc`
+  on the login node** — the cluster's canonical env is **node-local** `source
+  /opt/vasp-env.sh` (puts `/opt/vasp/bin` + `/opt/ompi-nvhpc/bin` + NVHPC/CUDA/UCX/
+  PMIx on `PATH`/`LD_LIBRARY_PATH`). VASP 6.5.1 OpenACC build, 1 MPI rank per V100S.
+  The worker `pre_run` exports (order matters — **conda activate first, then `source
+  /opt/vasp-env.sh`**, else conda's python is shadowed):
+  `ATOMATE2_VASP_CMD='mpirun --map-by ppr:1:node --bind-to none -x OMP_NUM_THREADS
+  -x UCX_TLS -x UCX_NET_DEVICES -x UCX_IB_GPU_DIRECT_RDMA -x CUDA_VISIBLE_DEVICES
+  vasp_std'` (single-quoted so `-x $vars` expand at job time), `ATOMATE2_VASP_GAMMA_CMD`
+  (→ `vasp_gam`), `OMP_NUM_THREADS=32`, `PMG_VASP_PSP_DIR`, `PMG_DEFAULT_FUNCTIONAL=PBE_64`.
+  The `gpu_ai`/`ai_opportunistic`/`gres gpu:1`/1-node resources block is unchanged.
+- **POTCAR:** brian-writable mirror at `/cluster/shared/matclaw/pseudo` (copied from
+  the read-only `/cluster/reference/.../POT_PAW_PBE_64/POTCAR.<El>`, 343 elements).
+  pymatgen 2026.5.4 resolves layout `POT_PAW_PBE_64/<El>/POTCAR` (subdir) **or** flat
+  `POT_PAW_PBE_64/POTCAR.<El>` — **not** `potpaw_PBE_64/`. `PMG_VASP_PSP_DIR` points at
+  the mirror's parent; functional dir is selected by name `PBE_64`.
+- **atomate2 POTCAR-functional gotcha:** `StaticSetGenerator`/`RelaxSetGenerator`
+  default `user_potcar_functional='PBE_54'`, which is **absent** here →
+  `FileNotFoundError`. The generator **must** set `user_potcar_functional='PBE_64'`
+  explicitly; `PMG_DEFAULT_FUNCTIONAL` alone does not override atomate2's config_dict.
+- **GPU INCAR mandatory:** `NCORE=1` (NCORE>1 crashes/CPU-falls-back on the GPU build),
+  `KPAR=1` for 1-node jobs (KPAR ≤ #MPI ranks = 1). The `/opt/vasp/docs` sbatch
+  template (a `vasp` partition, `--nodes=3`, `KPAR=3`) does **not** match this cluster —
+  the jobflow worker block is the integration point, not that doc.
+- **emmet-core ↔ pymatgen TaskDoc fix (critical):** emmet-core 0.86.4 (latest on PyPI)
+  calls `PotcarSingle.md5_header_hash`, **removed** in pymatgen 2026.5.4 →
+  `AttributeError` during `TaskDoc.from_directory`, so the converged energy never
+  reaches the jobstore (the job shows SLURM `COMPLETED` but `jf` state `FAILED`). MACE
+  is unaffected (ForceField docs don't parse POTCAR). Fix = a durable, zero-pip-change
+  shim `/cluster/shared/envs/mace-gpu/lib/python3.12/site-packages/sitecustomize.py`
+  that re-adds `md5_header_hash` as a property (via a one-shot `meta_path` finder on
+  `pymatgen.io.vasp.inputs`, self-removing, no-op if pymatgen ever restores it). The
+  `hash` field is descriptive metadata only — POTCAR identity uses `summary_stats`, so
+  energy/structure correctness is unaffected. Removing the file reverts cleanly.
