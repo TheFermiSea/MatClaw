@@ -333,6 +333,51 @@ function buildVolumeMounts(
     });
   }
 
+  // /etc/passwd + /etc/group shim for the runtime uid. The image only ships a
+  // passwd entry for uid 1000 (node), but containers run as the host uid
+  // (process.getuid(), e.g. 1002). Without a matching entry getpwuid() fails and
+  // the OpenSSH CLI aborts ("No user exists for uid N") before it ever connects,
+  // so any agent shell-out to ssh/scp dies (jobflow-remote via paramiko is
+  // unaffected). When base files captured from the image are present
+  // (~/.config/matclaw-agent/{passwd,group}.base), regenerate combined files =
+  // image base + an entry for the actual runtime uid/gid and overlay them
+  // read-only. No image rebuild; adapts automatically if the service uid changes.
+  const runUid = process.getuid?.();
+  const runGid = process.getgid?.();
+  if (
+    runUid !== undefined &&
+    runGid !== undefined &&
+    runUid !== 0 &&
+    runUid !== 1000
+  ) {
+    const agentCfgDir = path.join(homeDir, '.config', 'matclaw-agent');
+    const passwdBase = path.join(agentCfgDir, 'passwd.base');
+    const groupBase = path.join(agentCfgDir, 'group.base');
+    if (fs.existsSync(passwdBase) && fs.existsSync(groupBase)) {
+      const passwdFile = path.join(agentCfgDir, 'passwd');
+      const groupFile = path.join(agentCfgDir, 'group');
+      const basePw =
+        fs.readFileSync(passwdBase, 'utf8').replace(/\s*$/, '') + '\n';
+      const baseGr =
+        fs.readFileSync(groupBase, 'utf8').replace(/\s*$/, '') + '\n';
+      fs.writeFileSync(
+        passwdFile,
+        basePw + `matclaw:x:${runUid}:${runGid}::/home/node:/bin/bash\n`,
+      );
+      fs.writeFileSync(groupFile, baseGr + `matclaw:x:${runGid}:\n`);
+      mounts.push({
+        hostPath: passwdFile,
+        containerPath: '/etc/passwd',
+        readonly: true,
+      });
+      mounts.push({
+        hostPath: groupFile,
+        containerPath: '/etc/group',
+        readonly: true,
+      });
+    }
+  }
+
   // SSH keys for VASP remote cluster access (legacy personal key). Skipped when
   // the dedicated cluster key above is present, since both target /home/node/.ssh
   // and the dedicated key takes precedence.
