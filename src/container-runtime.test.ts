@@ -148,10 +148,10 @@ describe('ensureImageAvailable', () => {
 // --- cleanupOrphans ---
 
 describe('cleanupOrphans', () => {
-  it('stops orphaned matclaw containers', () => {
+  it('stops orphaned matclaw agent containers (matclaw-<group>-<ms-epoch>)', () => {
     // docker ps returns container names, one per line
     mockExecSync.mockReturnValueOnce(
-      'matclaw-group1-111\nmatclaw-group2-222\n',
+      'matclaw-group1-1780000000001\nmatclaw-group2-1780000000002\n',
     );
     // stop calls succeed
     mockExecSync.mockReturnValue('');
@@ -162,16 +162,41 @@ describe('cleanupOrphans', () => {
     expect(mockExecSync).toHaveBeenCalledTimes(3);
     expect(mockExecSync).toHaveBeenNthCalledWith(
       2,
-      `${CONTAINER_RUNTIME_BIN} stop matclaw-group1-111`,
+      `${CONTAINER_RUNTIME_BIN} stop matclaw-group1-1780000000001`,
       { stdio: 'pipe' },
     );
     expect(mockExecSync).toHaveBeenNthCalledWith(
       3,
-      `${CONTAINER_RUNTIME_BIN} stop matclaw-group2-222`,
+      `${CONTAINER_RUNTIME_BIN} stop matclaw-group2-1780000000002`,
       { stdio: 'pipe' },
     );
     expect(logger.info).toHaveBeenCalledWith(
-      { count: 2, names: ['matclaw-group1-111', 'matclaw-group2-222'] },
+      {
+        count: 2,
+        names: ['matclaw-group1-1780000000001', 'matclaw-group2-1780000000002'],
+      },
+      'Stopped orphaned containers',
+    );
+  });
+
+  it('preserves persistent infra containers (jf-mongo/jf-runner) and non-timestamped names', () => {
+    // ps returns infra containers + a real ephemeral agent container
+    mockExecSync.mockReturnValueOnce(
+      'matclaw-jf-mongo\nmatclaw-jf-runner\nmatclaw-web-chat-1780000000003\n',
+    );
+    mockExecSync.mockReturnValue('');
+
+    cleanupOrphans();
+
+    // ps + exactly ONE stop (the ephemeral agent container only)
+    expect(mockExecSync).toHaveBeenCalledTimes(2);
+    expect(mockExecSync).toHaveBeenNthCalledWith(
+      2,
+      `${CONTAINER_RUNTIME_BIN} stop matclaw-web-chat-1780000000003`,
+      { stdio: 'pipe' },
+    );
+    expect(logger.info).toHaveBeenCalledWith(
+      { count: 1, names: ['matclaw-web-chat-1780000000003'] },
       'Stopped orphaned containers',
     );
   });
@@ -199,7 +224,9 @@ describe('cleanupOrphans', () => {
   });
 
   it('continues stopping remaining containers when one stop fails', () => {
-    mockExecSync.mockReturnValueOnce('matclaw-a-1\nmatclaw-b-2\n');
+    mockExecSync.mockReturnValueOnce(
+      'matclaw-a-1780000000004\nmatclaw-b-1780000000005\n',
+    );
     // First stop fails
     mockExecSync.mockImplementationOnce(() => {
       throw new Error('already stopped');
@@ -211,7 +238,10 @@ describe('cleanupOrphans', () => {
 
     expect(mockExecSync).toHaveBeenCalledTimes(3);
     expect(logger.info).toHaveBeenCalledWith(
-      { count: 2, names: ['matclaw-a-1', 'matclaw-b-2'] },
+      {
+        count: 2,
+        names: ['matclaw-a-1780000000004', 'matclaw-b-1780000000005'],
+      },
       'Stopped orphaned containers',
     );
   });

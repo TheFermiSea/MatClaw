@@ -114,14 +114,33 @@ export function ensureImageAvailable(): void {
   }
 }
 
-/** Kill orphaned MatClaw containers from previous runs. */
+// Long-lived MatClaw infra containers that share the `matclaw-` prefix but are
+// NOT ephemeral agent containers. They MUST survive orchestrator restarts —
+// sweeping them (cleanupOrphans matched the bare `matclaw-` prefix) killed the
+// jobflow-remote dispatch chain on every restart (Mongo jobstore + runner).
+const PERSISTENT_CONTAINERS = new Set([
+  'matclaw-jf-mongo',
+  'matclaw-jf-runner',
+]);
+
+/** Kill orphaned ephemeral MatClaw agent containers from previous runs. */
 export function cleanupOrphans(): void {
   try {
     const output = execSync(
       `${CONTAINER_RUNTIME_BIN} ps --filter name=matclaw- --format '{{.Names}}'`,
       { stdio: ['pipe', 'pipe', 'pipe'], encoding: 'utf-8' },
     );
-    const orphans = output.trim().split('\n').filter(Boolean);
+    const orphans = output
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      // Only ephemeral agent containers — named `matclaw-<group>-<ms-epoch>`, so
+      // they end in a long digit run. Never touch the persistent infra
+      // containers (jobflow-remote runner + Mongo jobstore).
+      .filter(
+        (name) =>
+          !PERSISTENT_CONTAINERS.has(name) && /-\d{10,}$/.test(name),
+      );
     for (const name of orphans) {
       try {
         execSync(stopContainer(name), { stdio: 'pipe' });
