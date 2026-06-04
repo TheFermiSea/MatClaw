@@ -138,8 +138,7 @@ export function cleanupOrphans(): void {
       // they end in a long digit run. Never touch the persistent infra
       // containers (jobflow-remote runner + Mongo jobstore).
       .filter(
-        (name) =>
-          !PERSISTENT_CONTAINERS.has(name) && /-\d{10,}$/.test(name),
+        (name) => !PERSISTENT_CONTAINERS.has(name) && /-\d{10,}$/.test(name),
       );
     for (const name of orphans) {
       try {
