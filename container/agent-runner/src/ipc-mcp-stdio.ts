@@ -136,8 +136,14 @@ SCHEDULE VALUE FORMAT (all times are LOCAL timezone):
     // Non-main groups can only schedule for themselves
     const targetJid = isMain && args.target_group_jid ? args.target_group_jid : chatJid;
 
+    // Mint the canonical task id HERE and carry it through IPC so the persisted
+    // DB row, the id returned to the agent, and later cancel/pause/resume all
+    // agree. (Previously ipc.ts minted its own id, so cancel_task by the
+    // agent-known id silently no-op'd and left the task active.)
+    const taskId = `task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const data = {
       type: 'schedule_task',
+      task_id: taskId,
       prompt: args.prompt,
       schedule_type: args.schedule_type,
       schedule_value: args.schedule_value,
@@ -147,10 +153,10 @@ SCHEDULE VALUE FORMAT (all times are LOCAL timezone):
       timestamp: new Date().toISOString(),
     };
 
-    const filename = writeIpcFile(TASKS_DIR, data);
+    writeIpcFile(TASKS_DIR, data);
 
     return {
-      content: [{ type: 'text' as const, text: `Task scheduled (${filename}): ${args.schedule_type} - ${args.schedule_value}` }],
+      content: [{ type: 'text' as const, text: `Task scheduled (id: ${taskId}): ${args.schedule_type} - ${args.schedule_value}. Use this id with cancel_task/pause_task/resume_task.` }],
     };
   },
 );

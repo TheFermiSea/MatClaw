@@ -176,6 +176,7 @@ export async function processTaskIpc(
   data: {
     type: string;
     taskId?: string;
+    task_id?: string;
     prompt?: string;
     schedule_type?: string;
     schedule_value?: string;
@@ -266,7 +267,13 @@ export async function processTaskIpc(
           nextRun = scheduled.toISOString();
         }
 
-        const taskId = `task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        // Use the id the MCP schedule_task tool already returned to the agent
+        // (data.task_id) so later cancel_task/pause_task/resume_task resolve by
+        // that same id; fall back to minting one for older callers that omit it.
+        const taskId =
+          typeof data.task_id === 'string' && data.task_id
+            ? data.task_id
+            : `task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const contextMode =
           data.context_mode === 'group' || data.context_mode === 'isolated'
             ? data.context_mode

@@ -307,30 +307,37 @@ function buildVolumeMounts(
     });
   }
 
-  // Recompiled agent-runner engine, overlaid read-only on the image's baked-in
-  // /app/dist/engines/claude.js. The image can lag the engine source (a full
-  // image rebuild ENOSPC's on this host's tight disk), so when a host build of
-  // the engine is present we ship it via this mount — the same no-rebuild
-  // strategy as matclaw_wrappers. Only claude.js is overlaid; the rest of
-  // /app/dist stays from the image (the engine commits touch only claude.ts and
-  // add no deps, so node_modules + sibling modules remain consistent). STOPGAP:
-  // a clean `./container/build.sh` supersedes this — remove the host file then.
-  const builtEngineFile = path.join(
+  // Recompiled agent-runner files overlaid read-only on the image's baked-in
+  // /app/dist. The image can lag source (a full ./container/build.sh ENOSPC's on
+  // this host's tight disk), so when a host build is present we ship the changed
+  // files via these mounts — the same no-rebuild strategy as matclaw_wrappers.
+  // Only individual files are overlaid; siblings + node_modules stay from the
+  // image (the source deltas add no deps). Rebuild with the image's own tsc:
+  //   docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp \
+  //     -v <repo>/container/agent-runner/src:/app/src:ro \
+  //     -v <repo>/container/agent-runner/dist:/app/dist \
+  //     --entrypoint sh matclaw-agent:latest -lc 'cd /app && node_modules/.bin/tsc'
+  // STOPGAP: a clean ./container/build.sh supersedes these — remove the host
+  // container/agent-runner/dist tree afterward.
+  const agentRunnerDist = path.join(
     homeDir,
     'code',
     'matclaw',
     'container',
     'agent-runner',
     'dist',
-    'engines',
-    'claude.js',
   );
-  if (fs.existsSync(builtEngineFile)) {
-    mounts.push({
-      hostPath: builtEngineFile,
-      containerPath: '/app/dist/engines/claude.js',
-      readonly: true,
-    });
+  const agentRunnerOverlays: Array<[string, string]> = [
+    // TOOL_USE_POLICY rule-6 EXECUTION LOCALITY + the findHeavyCompute Bash guard
+    ['engines/claude.js', '/app/dist/engines/claude.js'],
+    // schedule_task id alignment so cancel/pause/resume_task resolve the DB row
+    ['ipc-mcp-stdio.js', '/app/dist/ipc-mcp-stdio.js'],
+  ];
+  for (const [rel, containerPath] of agentRunnerOverlays) {
+    const hostFile = path.join(agentRunnerDist, rel);
+    if (fs.existsSync(hostFile)) {
+      mounts.push({ hostPath: hostFile, containerPath, readonly: true });
+    }
   }
 
   // /etc/passwd + /etc/group shim for the runtime uid. The image only ships a
@@ -536,6 +543,40 @@ function buildContainerArgs(
   return args;
 }
 
+// Docker-transport MCP images the agent launches via nested `docker run`
+// (see container/agent-runner/src/integrations.ts — keep in sync). They are
+// pulled on demand INSIDE the agent container, but a cold ~1.5GB pull races the
+// SDK's fixed 30s MCP handshake timeout, so the server never registers and its
+// tools are silently absent for the container's whole life (observed for `mp`).
+// Warm them on the host's shared docker daemon once per orchestrator lifetime so
+// the nested run is a cache hit. Best-effort: never block/fault a spawn on it.
+const DOCKER_MCP_IMAGES = [
+  'benedict2002/materials-project-mcp@sha256:b77c75cd6acb34905c940fdd0a732f0cb62d8957d0f9f964d708dad6f5fd49fd',
+];
+let dockerMcpWarm: Promise<void> | null = null;
+function warmDockerMcpImages(): Promise<void> {
+  if (!dockerMcpWarm) {
+    dockerMcpWarm = (async () => {
+      for (const image of DOCKER_MCP_IMAGES) {
+        await new Promise<void>((resolve) => {
+          const check = spawn('docker', ['image', 'inspect', image], {
+            stdio: 'ignore',
+          });
+          check.on('error', () => resolve());
+          check.on('close', (code) => {
+            if (code === 0) return resolve(); // already cached
+            logger.info({ image }, 'Pre-pulling docker-backed MCP image');
+            const pull = spawn('docker', ['pull', image], { stdio: 'ignore' });
+            pull.on('error', () => resolve());
+            pull.on('close', () => resolve());
+          });
+        });
+      }
+    })();
+  }
+  return dockerMcpWarm;
+}
+
 export async function runContainerAgent(
   group: RegisteredGroup,
   input: ContainerInput,
@@ -543,6 +584,10 @@ export async function runContainerAgent(
   onOutput?: (output: ContainerOutput) => Promise<void>,
 ): Promise<ContainerOutput> {
   const startTime = Date.now();
+
+  // Ensure docker-backed MCP images are warm before the agent races the 30s
+  // MCP handshake on its first cold start (memoized; only the first spawn pays).
+  await warmDockerMcpImages();
 
   const groupDir = resolveGroupFolderPath(group.folder);
   fs.mkdirSync(groupDir, { recursive: true });
