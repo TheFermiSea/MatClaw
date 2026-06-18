@@ -131,6 +131,27 @@ fine as `brian@10.0.0.5`) — but any agent code that shells out to `ssh`/`scp`
 passwd entry for the runtime uid (matclaw user = uid 1002, or an entrypoint that
 self-registers via a writable `/etc/passwd` or `nss_wrapper`).
 
+## Cluster compute usage (READ before running any HPC job)
+
+Full reference: `docs/hpc-cluster-architecture.md` (current Proxmox cluster + proper usage +
+bare-metal target). Cluster = 3 nodes **vasp-01/02/03** (36c/250GB/1×V100S each), **InfiniBand
+ConnectX-6 100 Gb/s** (`mlx5_0`), SLURM (`Gres=gpu:v100s:1`), `/scratch` node-local + `/cluster/shared`
+NFS, **no module system**. Five rules (learned the hard way — see the doc/§4):
+
+1. **Use SLURM (`sbatch`/`srun`), never raw `nohup`** — nohup jobs are invisible to SLURM (node shows
+   `idle` while loaded → double-scheduling).
+2. **Multi-node MPI over InfiniBand, not shared memory.** `OMPI_MCA_btl=self,vader` / `UCX_TLS=sm,self`
+   are shmem-only and CANNOT cross nodes. Use `OMPI_MCA_pml=ucx; OMPI_MCA_btl='^openib,uct';
+   UCX_NET_DEVICES=mlx5_0:1; UCX_TLS=rc,sm,self` (native IB RDMA). Verify: forcing `UCX_TLS=rc` and
+   running = proof of IB.
+3. **GPU-built binaries (yambo_nl, vasp_std) need `--gres=gpu:v100s:1` even when CPU-bound** — they
+   abort with `cannot get DeviceCount` if no GPU is visible. Beware: some "GPU jobs" are CPU-bound
+   (yambo_nl RT holds a V100S at 0% for hours).
+4. **Multi-node I/O must be on `/cluster/shared`** (NFS), not node-local `/scratch` (ranks on other
+   nodes can't see it). Single-node jobs still follow `docs/hpc-storage-policy.md` (node-local scratch).
+5. **One MPI job, not manual per-node splits** — spread the comm-free axis (frequencies/structures)
+   across nodes, keep the comm-bound axis (k-points) within a node; `product(parallel-layout)`=ntasks.
+
 ## MLIP-on-SLURM (jobflow-remote runner)
 
 MLIP/DFT compute runs on the SLURM cluster via jobflow-remote. A long-lived
