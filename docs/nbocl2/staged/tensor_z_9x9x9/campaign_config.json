@@ -1,0 +1,79 @@
+{
+  "grid": [
+    9,
+    9,
+    9
+  ],
+  "tag": null,
+  "prefix_override": null,
+  "run_name_override": null,
+  "scf_density_grid": [
+    6,
+    3,
+    6
+  ],
+  "nbnd": 200,
+  "mode": "artifact-control",
+  "prev_run_dir": null,
+  "nl_bands": [
+    55,
+    80
+  ],
+  "field_dir": "z",
+  "scissor": null,
+  "gfnqpdb": true,
+  "freq_range": [
+    0.5,
+    3.5
+  ],
+  "freq_steps": 24,
+  "nlstep": 0.01,
+  "nltime": -1.0,
+  "nldamping": 0.2,
+  "correlation": "IPA",
+  "xorder": 4,
+  "etstpsrt": 300,
+  "enrngert": [
+    0.0,
+    8.0
+  ],
+  "dampmode": "NONE",
+  "eg_i": 1.851,
+  "eg_d": 1.921,
+  "shift": 1.025,
+  "nodes": 2,
+  "ntasks_per_node": 32,
+  "exclude": [
+    "vasp-02"
+  ],
+  "overlap_reuse_from": "/cluster/shared/matclaw/shg_g9_9_9",
+  "em1s_path": null,
+  "walltime": "12:00:00",
+  "qe_pwx": "/opt/qe-7.3.1/build_nvhpc/bin/pw.x",
+  "yambo_bin_dir": "/cluster/shared/matclaw/yambo-5.3.0-full/bin",
+  "nvhpc_root": "/opt/nvidia/hpc_sdk/Linux_x86_64/24.11",
+  "ompi_subpath": "comm_libs/12.6/openmpi4/openmpi-4.1.5",
+  "petsc_slepc_libs": [
+    "/cluster/shared/matclaw/petsc-slepc/petsc/lib",
+    "/cluster/shared/matclaw/petsc-slepc/slepc/lib"
+  ],
+  "pseudo_dir": "/home/brian/pseudo_dojo_fr04/",
+  "scratch_root": "/scratch",
+  "shared_root": "/cluster/shared/matclaw",
+  "env_script": "/opt/vasp-env.sh",
+  "_derived": {
+    "prefix": "NbOCl2_g9_9_9",
+    "run_name": "shg_g9_9_9",
+    "n_kpoints": 729,
+    "nl_cpu": "16 4",
+    "total_tasks": 64,
+    "integrator": "INVINT",
+    "shared_dir": "/cluster/shared/matclaw/shg_g9_9_9",
+    "component_labels": [
+      "chi_xzz",
+      "chi_yzz",
+      "chi_zzz"
+    ],
+    "warnings": []
+  }
+}
