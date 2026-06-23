@@ -97,6 +97,14 @@ stage_matclaw_v2_python() {
   mkdir -p "$V2_STAGE_DIR"
   cp -a "$wrappers_src" "$V2_STAGE_DIR/"
   cp -a "$schemas_src" "$V2_STAGE_DIR/"
+
+  # v4 Materials Campaign Engine (in-repo; no cross-repo BEEFCAKE_SWARM_DIR dep).
+  # Existence-gated so the build is unaffected if the package is absent.
+  local campaign_src="$SCRIPT_DIR/../python/matclaw_campaign"
+  if [ -d "$campaign_src" ]; then
+    cp -a "$campaign_src" "$V2_STAGE_DIR/"
+    echo "staged matclaw_campaign -> /opt/matclaw-v2-python/matclaw_campaign"
+  fi
 }
 
 cleanup_matclaw_v2_python() {
