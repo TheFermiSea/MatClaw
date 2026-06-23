@@ -1,0 +1,28 @@
+nloptics
+% NLBands
+ 55 | 80 |
+%
+NLstep= 0.010000        fs
+NLverbosity= "high"
+NLtime= -1.000000       fs
+NLintegrator= "CRANKNIC"
+NLCorrelation= "SEX"
+% NLEnRange
+ 0.500000 | 3.500000 |   eV
+%
+NLEnSteps= 24
+NLDamping= 0.200000     eV
+% Field1_Freq
+ 0.100000 | 0.100000 |   eV
+%
+Field1_NFreqs= 1
+Field1_Int= 1000.00     kWLm2
+Field1_Width= 0.000000  fs
+Field1_kind= "SOFTSIN"
+Field1_pol= "linear"
+% Field1_Dir
+ 0.000000 | 1.000000 | 0.000000 |
+%
+GfnQPdb= "E < SAVE/ndb.QP"
+NL_CPU= "16 4"
+NL_ROLEs= "w k"

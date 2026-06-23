@@ -1,0 +1,11 @@
+nonlinear
+Xorder= 4
+% TimeRange
+ -1.000000 | -1.000000 | fs
+%
+ETStpsRt= 300
+% EnRngeRt
+  0.00000 |  8.00000 |  eV
+%
+DampMode= "NONE"
+DampFactor= 0.000000    eV
